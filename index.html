@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мій щоденник</title>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#fbfdff;--grid:#d5e3f3;--ink:#1d3a8f;--text:#202532;--red:#d8414f;--card:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--paper:#151a26;--grid:#252e44;--ink:#9db4ff;--text:#e8ebf5;--red:#ff7d86;--card:#1d2434;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;font:16px system-ui,sans-serif;color:var(--text);background:var(--paper) linear-gradient(var(--grid) 1px,transparent 1px) 0 0/22px 22px;min-height:100vh}
+body:after{content:"";position:fixed;top:0;bottom:0;left:22px;width:2px;background:var(--red);pointer-events:none}
+main{max-width:640px;margin:auto;padding:12px 10px 90px 34px}
+h1{font:700 40px Caveat,cursive;color:var(--ink);margin:0}
+small{opacity:.75}
+button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:8px}
+button{cursor:pointer}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.bar button{flex:1}
+section{background:var(--card);border:1px solid var(--grid);border-radius:6px;margin:14px 0;padding:8px}
+section.today{border:2px solid var(--red)}
+h2{font:700 27px Caveat,cursive;color:var(--ink);margin:0 0 4px}
+.l{border-top:1px solid var(--grid);padding:6px 0}
+.top,.row{display:flex;gap:6px;align-items:center}
+.top b{flex:1}
+.g{width:48px;text-align:center;color:var(--red);font-weight:700;padding:3px}
+input[type=checkbox]{width:22px;height:22px;flex:none}
+.hw{flex:1;min-width:0;border:0;border-bottom:1px dashed var(--grid);border-radius:0;font:500 22px Caveat,cursive;color:var(--ink);padding:2px}
+.done .hw{text-decoration:line-through;opacity:.55}
+dialog{width:min(94vw,480px);max-height:90vh;background:var(--paper);color:var(--text);border:1px solid var(--ink);border-radius:10px}
+textarea{width:100%;font:inherit;background:var(--card);color:inherit;border:1px solid var(--grid);border-radius:8px;padding:8px}
+</style></head><body><main>
+<h1>Мій щоденник</h1>
+<div id="now"></div><small id="src">Перевіряю дату…</small>
+<div class="bar"><button id="prev">‹ Назад</button><button id="cur">Сьогодні</button><button id="next">Далі ›</button></div>
+<div class="bar"><input type="date" id="jump" aria-label="Перейти до дати"><button id="edit">Розклад</button><button id="todo">Невиконане</button></div>
+<div id="stat"></div>
+<div id="days"></div>
+<div class="bar"><button id="save">Зберегти копію</button><button id="load">Відновити з копії</button><input type="file" id="file" accept=".json" hidden></div>
+</main>
+<dialog id="dlg"><div id="body"></div><div class="bar"><button id="ok">Зберегти</button><button id="no">Закрити</button></div></dialog>
+<script>
+const KEY='shchodennyk',NAMES=['Понеділок','Вівторок','Середа','Четвер','Пʼятниця','Субота'];
+const $=i=>document.getElementById(i);
+let S={plan:[[],[],[],[],[],[]],bells:['08:30','09:25','10:20','11:25','12:30','13:25','14:20','15:15'],data:{}};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Браузер не дає зберігати. Відкрийте файл у Chrome.')}};
+let shift=0,week=0,editing=false;
+const iso=d=>d.toISOString().slice(0,10);
+const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv'}).format(new Date(Date.now()+shift));
+const date=s=>new Date(s+'T12:00:00Z');
+const add=(d,n)=>new Date(+d+n*864e5);
+const monday=s=>{const d=date(s);return add(d,-((d.getUTCDay()+6)%7))};
+const nice=(d,o)=>d.toLocaleDateString('uk-UA',{timeZone:'UTC',...o});
+function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+
+function render(){
+  const t=today(),start=add(monday(t),week*7),days=$('days');
+  $('now').textContent='Сьогодні '+nice(date(t),{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  days.textContent='';
+  const grades=[];
+  NAMES.forEach((name,i)=>{
+    const d=add(start,i),k=iso(d),rec=S.data[k]||{},seen={};
+    const list=S.plan[i].map((s,n)=>{if(!s)return null;seen[s]=(seen[s]||0)+1;return{s,n,key:s+'#'+seen[s]}}).filter(Boolean);
+    Object.keys(rec).forEach(key=>{if(!list.some(x=>x.key===key))list.push({s:key.split('#')[0],key})});
+    if(i===5&&!list.length)return;
+    const box=el('section',{className:k===t?'today':''},el('h2',{textContent:name+', '+nice(d,{day:'numeric',month:'long'})}));
+    if(!list.length)box.append(el('small',{textContent:'Уроків ще немає. Натисніть «Розклад».'}));
+    list.forEach(x=>{
+      const v=rec[x.key]||{};
+      if(+v.g)grades.push(+v.g);
+      const hw=el('input',{className:'hw',value:v.t||'',placeholder:'домашнє завдання'});
+      const chk=el('input',{type:'checkbox',checked:!!v.d,title:'Виконано'});
+      const g=el('input',{className:'g',value:v.g||'',placeholder:'оц.',inputMode:'numeric',maxLength:3});
+      const row=el('div',{className:'l'+(v.d?' done':'')},
+        el('div',{className:'top'},el('b',{textContent:(x.n!=null?(x.n+1)+'. ':'')+x.s}),el('small',{textContent:x.n!=null?S.bells[x.n]||'':''}),g),
+        el('div',{className:'row'},chk,hw));
+      const upd=()=>{
+        const day=S.data[k]||(S.data[k]={});
+        if(hw.value||chk.checked||g.value)day[x.key]={t:hw.value,d:chk.checked,g:g.value};else delete day[x.key];
+        row.classList.toggle('done',chk.checked);store();
+      };
+      hw.oninput=chk.onchange=g.oninput=upd;
+      box.append(row);
+    });
+    days.append(box);
+  });
+  $('stat').textContent=grades.length?'Середня оцінка за тиждень: '+(grades.reduce((a,b)=>a+b)/grades.length).toFixed(1):'';
+}
+
+function openPlan(){
+  editing=true;$('ok').hidden=false;
+  const b=$('body');b.textContent='';
+  b.append(el('p',{textContent:'Кожен урок з нового рядка. Порожній рядок означає «вікно».'}));
+  NAMES.forEach((n,i)=>b.append(el('b',{textContent:n}),el('textarea',{id:'p'+i,rows:6,value:S.plan[i].join('\n')})));
+  b.append(el('b',{textContent:'Початок уроків (по одному в рядку)'}),el('textarea',{id:'bells',rows:8,value:S.bells.join('\n')}));
+  $('dlg').showModal();
+}
+function openTodo(){
+  editing=false;$('ok').hidden=true;
+  const b=$('body');b.textContent='';b.append(el('h2',{textContent:'Невиконане'}));
+  Object.keys(S.data).sort().forEach(k=>Object.entries(S.data[k]).forEach(([key,v])=>{
+    if(v.t&&!v.d){
+      const btn=el('button',{textContent:nice(date(k),{day:'numeric',month:'short'})+', '+key.split('#')[0]+': '+v.t});
+      btn.onclick=()=>{go(k);$('dlg').close()};
+      b.append(el('p',{},btn));
+    }
+  }));
+  if(b.children.length<2)b.append(el('p',{textContent:'Усе зроблено!'}));
+  $('dlg').showModal();
+}
+function go(k){week=Math.round((monday(k)-monday(today()))/6048e5);render()}
+
+$('prev').onclick=()=>{week--;render()};
+$('next').onclick=()=>{week++;render()};
+$('cur').onclick=()=>{week=0;render()};
+$('jump').onchange=e=>{if(e.target.value)go(e.target.value)};
+$('edit').onclick=openPlan;
+$('todo').onclick=openTodo;
+$('no').onclick=()=>$('dlg').close();
+$('ok').onclick=()=>{
+  if(!editing)return;
+  const lines=id=>$(id).value.replace(/\s+$/,'').split('\n').map(s=>s.trim().replace(/#/g,'№'));
+  S.plan=NAMES.map((n,i)=>lines('p'+i));S.bells=lines('bells');
+  store();$('dlg').close();render();
+};
+$('save').onclick=()=>{
+  const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'})),download:'shchodennyk-kopiia.json'});
+  a.click();
+};
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{
+    const o=JSON.parse(await e.target.files[0].text());
+    if(!Array.isArray(o.plan)||!o.data)throw 0;
+    if(confirm('Замінити поточний щоденник копією?')){S=o;store();render()}
+  }catch(x){alert('Це не копія щоденника.')}
+  e.target.value='';
+};
+
+async function sync(){
+  const sources=[
+    ['https://timeapi.io/api/time/current/zone?timeZone=UTC',j=>Date.parse(j.dateTime.slice(0,19)+'Z')],
+    ['https://worldtimeapi.org/api/timezone/Etc/UTC',j=>j.unixtime*1000]
+  ];
+  for(const [url,read] of sources){
+    try{
+      const c=new AbortController();setTimeout(()=>c.abort(),5000);
+      const ms=read(await(await fetch(url,{signal:c.signal,cache:'no-store'})).json());
+      if(!ms)continue;
+      shift=ms-Date.now();$('src').textContent='Дату перевірено через інтернет';
+      if(!document.activeElement.matches('input'))render();
+      return;
+    }catch(e){}
+  }
+  $('src').textContent='Немає звʼязку з сервером часу, дата з телефона';
+}
+render();sync();
+</script></body></html>
